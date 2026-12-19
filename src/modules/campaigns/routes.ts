@@ -1,7 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
-import { createCampaign } from './service';
+import { createCampaign, startCampaign } from './service';
 
 const createCampaignSchema = z.object({
   name: z.string(),
@@ -46,5 +46,20 @@ export async function campaignRoutes(app: FastifyInstance) {
 
     const result = await createCampaign(parsed.data);
     return reply.code(201).send(result);
+  });
+
+  app.post('/campaigns/:id/send', {
+    schema: {
+      tags: ['campaigns'],
+      summary: 'Inicia o envio assíncrono da campanha',
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+      },
+    },
+  }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const result = await startCampaign(id);
+    return reply.code(202).send(result);
   });
 }

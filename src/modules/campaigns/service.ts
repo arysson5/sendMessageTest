@@ -1,13 +1,16 @@
+import { CampaignStatus, MessageStatus } from '@prisma/client';
 import { prisma } from '../../infra/prisma/client';
 import { AppError } from '../../lib/errors';
 import { classifyContacts, IncomingContact } from './contacts';
-import { extractTemplateVariables } from './template';
+import { extractTemplateVariables, renderTemplate } from './template';
 
 export type CreateCampaignInput = {
   name: string;
   template: string;
   contacts: IncomingContact[];
 };
+
+const TERMINAL_SEND_STATUSES: MessageStatus[] = ['pending', 'sending'];
 
 export async function createCampaign(input: CreateCampaignInput) {
   const name = input.name.trim();
@@ -64,4 +67,76 @@ export async function createCampaign(input: CreateCampaignInput) {
     accepted: campaign.contacts,
     rejected,
   };
+}
+
+export async function startCampaign(id: string) {
+  const result = await prisma.$transaction(async (tx) => {
+    const campaign = await tx.campaign.findUnique({
+      where: { id },
+      include: { contacts: true },
+    });
+
+    if (!campaign) {
+      throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
+    }
+
+    if (campaign.status !== CampaignStatus.draft) {
+      throw new AppError(409, 'campaign_already_started', 'O envio desta campanha já foi iniciado.');
+    }
+
+    if (campaign.contacts.length === 0) {
+      throw new AppError(400, 'no_valid_contacts', 'A campanha não possui contatos válidos.');
+    }
+
+    const messages = campaign.contacts.map((contact) => {
+      const variables = (contact.variables ?? {}) as Record<string, string>;
+      const body = renderTemplate(campaign.template, variables).trim();
+      return {
+        campaignId: campaign.id,
+        contactId: contact.id,
+        phone: contact.phone,
+        body,
+        status: body.length === 0 ? MessageStatus.failed : MessageStatus.pending,
+        failureReason: body.length === 0 ? 'invalid_payload' : null,
+        failedAt: body.length === 0 ? new Date() : null,
+      };
+    });
+
+    await tx.message.createMany({ data: messages });
+
+    const updated = await tx.campaign.update({
+      where: { id: campaign.id },
+      data: {
+        status: CampaignStatus.sending,
+        startedAt: new Date(),
+      },
+    });
+
+    return { campaign: updated, queued: messages.filter((item) => item.status === 'pending').length };
+  });
+
+  await refreshCampaignCompletion(id);
+
+  return {
+    id: result.campaign.id,
+    status: result.campaign.status,
+    startedAt: result.campaign.startedAt,
+    queued: result.queued,
+  };
+}
+
+export async function refreshCampaignCompletion(campaignId: string) {
+  const remaining = await prisma.message.count({
+    where: {
+      campaignId,
+      status: { in: TERMINAL_SEND_STATUSES },
+    },
+  });
+
+  if (remaining === 0) {
+    await prisma.campaign.updateMany({
+      where: { id: campaignId, status: CampaignStatus.sending },
+      data: { status: CampaignStatus.completed, completedAt: new Date() },
+    });
+  }
 }

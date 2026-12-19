@@ -41,5 +41,21 @@ services:
       postgres:
         condition: service_healthy
 
+  worker:
+    build: .
+    command: node dist/worker.js
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public
+      FAKE_FAIL_RATE: ${FAKE_FAIL_RATE:-0.2}
+      WORKER_CONCURRENCY: 5
+      MAX_SEND_ATTEMPTS: 5
+      LOG_LEVEL: info
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:
