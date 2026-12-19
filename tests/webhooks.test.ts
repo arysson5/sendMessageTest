@@ -135,4 +135,18 @@ describe('webhooks do provedor', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json().error).toBe('invalid_webhook_payload');
   });
+
+  it('rejeita identificadores acima do tamanho máximo', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/webhooks/provider',
+      payload: {
+        event_id: `evt_${'a'.repeat(200)}`,
+        provider_message_id: 'pm_ok',
+        status: 'delivered',
+      },
+    });
+
+    expect(response.statusCode).toBe(400);
+  });
 });

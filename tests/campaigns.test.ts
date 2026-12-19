@@ -102,4 +102,23 @@ describe('campanhas', () => {
     expect(details.json().totals.sent).toBe(2);
     expect(details.json().status).toBe('completed');
   });
+
+  it('recusa campanha acima do limite de contatos', async () => {
+    const contacts = Array.from({ length: 10_001 }, (_, index) => ({
+      phone: `5511988${String(index).padStart(6, '0')}`,
+      variables: { nome: 'Ana', pedido: '1' },
+    }));
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/campaigns',
+      payload: {
+        name: 'Campanha grande',
+        template: sampleCampaign.template,
+        contacts,
+      },
+    });
+
+    expect(response.statusCode).toBe(400);
+  });
 });

@@ -19,6 +19,14 @@ export async function registerErrorHandler(app: FastifyInstance) {
       });
     }
 
+    if (error.statusCode === 429) {
+      return reply.code(429).send({
+        error: 'rate_limited',
+        message: 'Limite de requisições excedido.',
+        details: {},
+      });
+    }
+
     if (typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 500) {
       return reply.code(error.statusCode).send({
         error: error.code ?? 'invalid_payload',

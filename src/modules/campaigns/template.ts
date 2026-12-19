@@ -1,3 +1,5 @@
+import { config } from '../../config';
+
 const VARIABLE_PATTERN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
 export function extractTemplateVariables(template: string): string[] {
@@ -15,11 +17,15 @@ export function normalizeVariableValue(value: unknown): string | null {
 
   if (typeof value === 'string') {
     const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : null;
+    if (trimmed.length === 0 || trimmed.length > config.maxVariableValueLength) {
+      return null;
+    }
+    return trimmed;
   }
 
   if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
+    const normalized = String(value);
+    return normalized.length > config.maxVariableValueLength ? null : normalized;
   }
 
   return null;

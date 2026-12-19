@@ -52,7 +52,7 @@ Premissas que assumi onde o enunciado não fecha a regra:
 - **Fila no próprio PostgreSQL.** Para o prazo do teste, um worker com `SKIP LOCKED` evita Redis e ainda processa milhares de mensagens com segurança entre concorrentes. Se o processo cair, o lock expira e a mensagem volta a ser elegível.
 - **Máquina de estados monotônica.** Webhook repetido ou fora de ordem é esperado. Por isso `event_id` é único e o status só avança.
 - **`fakeProvider.js` intacto.** O arquivo é importado como está. A aplicação só envolve a chamada para classificar `400`, `503` e erro inesperado.
-- **OpenAPI em `/docs`.** Além do README, a API pode ser explorada pelo Swagger.
+- **OpenAPI em `/docs`.** Além do README, a API pode ser explorada pelo Swagger fora de produção.
 
 Com mais tempo, ou em produção, eu trocaria a fila em PostgreSQL por Redis + BullMQ. Isso daria retry nativo, delayed jobs, métricas de fila e menos carga de polling no banco. Mantive o desenho atual porque entrega o pedido com menos peças no `docker compose`.
 
@@ -64,7 +64,9 @@ Com mais tempo, ou em produção, eu trocaria a fila em PostgreSQL por Redis + B
 docker compose up --build
 ```
 
-A API sobe em `http://localhost:3000`. O Swagger fica em `http://localhost:3000/docs`.
+A API sobe em `http://localhost:3000`. Fora de produção, o Swagger fica em `http://localhost:3000/docs`.
+
+Defina `POSTGRES_PASSWORD` no `.env` antes do `docker compose up`. O PostgreSQL fica publicado só em `127.0.0.1:5432`.
 
 Para reduzir falhas temporárias do provedor durante um teste manual:
 
@@ -74,7 +76,7 @@ FAKE_FAIL_RATE=0 docker compose up --build
 
 ### Sem Docker
 
-É preciso Node.js 18+, PostgreSQL e as variáveis de `.env.example`. O `DATABASE_URL` deve forçar `TimeZone=UTC`, porque o worker compara `next_attempt_at` com timestamps gravados em UTC.
+É preciso Node.js 18+, PostgreSQL e as variáveis de `.env.example`. Troque `POSTGRES_PASSWORD` e alinhe o `DATABASE_URL`. O `DATABASE_URL` deve forçar `TimeZone=UTC`, porque o worker compara `next_attempt_at` com timestamps gravados em UTC.
 
 ```bash
 cp .env.example .env

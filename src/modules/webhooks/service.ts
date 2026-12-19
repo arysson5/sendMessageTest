@@ -1,4 +1,5 @@
 import { MessageStatus, Prisma } from '@prisma/client';
+import { config } from '../../config';
 import { prisma } from '../../infra/prisma/client';
 import { AppError } from '../../lib/errors';
 import { refreshCampaignCompletion } from '../campaigns/service';
@@ -18,7 +19,13 @@ function parsePayload(payload: ProviderWebhookPayload) {
     typeof payload.provider_message_id === 'string' ? payload.provider_message_id.trim() : '';
   const status = typeof payload.status === 'string' ? payload.status.trim() : '';
 
-  if (!eventId || !providerMessageId || !ALLOWED_STATUSES.includes(status as WebhookStatus)) {
+  if (
+    !eventId ||
+    !providerMessageId ||
+    eventId.length > config.maxWebhookIdLength ||
+    providerMessageId.length > config.maxWebhookIdLength ||
+    !ALLOWED_STATUSES.includes(status as WebhookStatus)
+  ) {
     throw new AppError(400, 'invalid_webhook_payload', 'Payload do webhook inválido.', {
       expected: {
         event_id: 'string',

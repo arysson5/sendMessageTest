@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { config } from '../../config';
 import { handleProviderWebhook } from './service';
 
 export async function webhookRoutes(app: FastifyInstance) {
@@ -9,8 +10,8 @@ export async function webhookRoutes(app: FastifyInstance) {
       body: {
         type: 'object',
         properties: {
-          event_id: { type: 'string' },
-          provider_message_id: { type: 'string' },
+          event_id: { type: 'string', maxLength: config.maxWebhookIdLength },
+          provider_message_id: { type: 'string', maxLength: config.maxWebhookIdLength },
           status: { type: 'string', enum: ['delivered', 'read', 'failed'] },
         },
       },

@@ -1,6 +1,7 @@
 import { MessageStatus } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { config } from '../../config';
 import { AppError } from '../../lib/errors';
 import {
   createCampaign,
@@ -10,14 +11,16 @@ import {
 } from './service';
 
 const createCampaignSchema = z.object({
-  name: z.string(),
-  template: z.string(),
-  contacts: z.array(
-    z.object({
-      phone: z.unknown().optional(),
-      variables: z.record(z.unknown()).optional(),
-    }),
-  ),
+  name: z.string().max(config.maxCampaignNameLength),
+  template: z.string().max(config.maxTemplateLength),
+  contacts: z
+    .array(
+      z.object({
+        phone: z.unknown().optional(),
+        variables: z.record(z.unknown()).optional(),
+      }),
+    )
+    .max(config.maxContactsPerCampaign),
 });
 
 const listQuerySchema = z.object({
@@ -35,10 +38,11 @@ export async function campaignRoutes(app: FastifyInstance) {
         type: 'object',
         required: ['name', 'template', 'contacts'],
         properties: {
-          name: { type: 'string' },
-          template: { type: 'string' },
+          name: { type: 'string', maxLength: config.maxCampaignNameLength },
+          template: { type: 'string', maxLength: config.maxTemplateLength },
           contacts: {
             type: 'array',
+            maxItems: config.maxContactsPerCampaign,
             items: {
               type: 'object',
               properties: {

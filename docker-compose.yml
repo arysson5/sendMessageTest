@@ -2,15 +2,15 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: campaigns
+      POSTGRES_USER: ${POSTGRES_USER:-campaigns}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-campaigns}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d campaigns"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-campaigns} -d ${POSTGRES_DB:-campaigns}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -19,7 +19,7 @@ services:
     build: .
     command: npx prisma migrate deploy
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public&options=-c%20TimeZone%3DUTC
+      DATABASE_URL: postgresql://${POSTGRES_USER:-campaigns}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-campaigns}?schema=public&options=-c%20TimeZone%3DUTC
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,9 +32,11 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public&options=-c%20TimeZone%3DUTC
+      DATABASE_URL: postgresql://${POSTGRES_USER:-campaigns}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-campaigns}?schema=public&options=-c%20TimeZone%3DUTC
       FAKE_FAIL_RATE: ${FAKE_FAIL_RATE:-0.2}
       LOG_LEVEL: info
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
+      BODY_LIMIT_BYTES: ${BODY_LIMIT_BYTES:-1048576}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -46,7 +48,7 @@ services:
     command: node dist/worker.js
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public&options=-c%20TimeZone%3DUTC
+      DATABASE_URL: postgresql://${POSTGRES_USER:-campaigns}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-campaigns}?schema=public&options=-c%20TimeZone%3DUTC
       FAKE_FAIL_RATE: ${FAKE_FAIL_RATE:-0.2}
       WORKER_CONCURRENCY: 5
       MAX_SEND_ATTEMPTS: 5

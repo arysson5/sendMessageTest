@@ -1,4 +1,5 @@
 import { CampaignStatus, MessageStatus, Prisma } from '@prisma/client';
+import { config } from '../../config';
 import { prisma } from '../../infra/prisma/client';
 import { AppError } from '../../lib/errors';
 import { classifyContacts, IncomingContact } from './contacts';
@@ -20,12 +21,24 @@ export async function createCampaign(input: CreateCampaignInput) {
     throw new AppError(400, 'invalid_name', 'O nome da campanha é obrigatório.');
   }
 
+  if (name.length > config.maxCampaignNameLength) {
+    throw new AppError(400, 'invalid_name', 'O nome da campanha excede o tamanho máximo.');
+  }
+
   if (!template) {
     throw new AppError(400, 'invalid_template', 'O template da campanha é obrigatório.');
   }
 
+  if (template.length > config.maxTemplateLength) {
+    throw new AppError(400, 'invalid_template', 'O template da campanha excede o tamanho máximo.');
+  }
+
   if (!Array.isArray(input.contacts) || input.contacts.length === 0) {
     throw new AppError(400, 'invalid_contacts', 'Informe ao menos um contato.');
+  }
+
+  if (input.contacts.length > config.maxContactsPerCampaign) {
+    throw new AppError(400, 'invalid_contacts', 'A campanha excede o limite de contatos.');
   }
 
   const requiredVariables = extractTemplateVariables(template);
