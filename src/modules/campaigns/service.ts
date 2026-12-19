@@ -1,4 +1,4 @@
-import { CampaignStatus, MessageStatus } from '@prisma/client';
+import { CampaignStatus, MessageStatus, Prisma } from '@prisma/client';
 import { prisma } from '../../infra/prisma/client';
 import { AppError } from '../../lib/errors';
 import { classifyContacts, IncomingContact } from './contacts';
@@ -66,6 +66,93 @@ export async function createCampaign(input: CreateCampaignInput) {
     },
     accepted: campaign.contacts,
     rejected,
+  };
+}
+
+export async function getCampaign(id: string) {
+  const campaign = await prisma.campaign.findUnique({ where: { id } });
+  if (!campaign) {
+    throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
+  }
+
+  const grouped = await prisma.message.groupBy({
+    by: ['status'],
+    where: { campaignId: id },
+    _count: { _all: true },
+  });
+
+  const totals = {
+    pending: 0,
+    sending: 0,
+    sent: 0,
+    delivered: 0,
+    read: 0,
+    failed: 0,
+    total: 0,
+  };
+
+  for (const row of grouped) {
+    totals[row.status] = row._count._all;
+    totals.total += row._count._all;
+  }
+
+  const contactsCount = await prisma.contact.count({ where: { campaignId: id } });
+
+  return {
+    id: campaign.id,
+    name: campaign.name,
+    template: campaign.template,
+    status: campaign.status,
+    createdAt: campaign.createdAt,
+    startedAt: campaign.startedAt,
+    completedAt: campaign.completedAt,
+    contactsCount,
+    totals,
+  };
+}
+
+export async function listCampaignMessages(
+  campaignId: string,
+  options: { status?: MessageStatus; page: number; pageSize: number },
+) {
+  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+  if (!campaign) {
+    throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
+  }
+
+  const where: Prisma.MessageWhereInput = {
+    campaignId,
+    ...(options.status ? { status: options.status } : {}),
+  };
+
+  const [total, messages] = await prisma.$transaction([
+    prisma.message.count({ where }),
+    prisma.message.findMany({
+      where,
+      orderBy: { createdAt: 'asc' },
+      skip: (options.page - 1) * options.pageSize,
+      take: options.pageSize,
+      select: {
+        id: true,
+        phone: true,
+        body: true,
+        status: true,
+        providerMessageId: true,
+        failureReason: true,
+        attemptCount: true,
+        sentAt: true,
+        deliveredAt: true,
+        readAt: true,
+        failedAt: true,
+      },
+    }),
+  ]);
+
+  return {
+    data: messages,
+    page: options.page,
+    pageSize: options.pageSize,
+    total,
   };
 }
 

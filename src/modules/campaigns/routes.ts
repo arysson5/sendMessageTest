@@ -1,7 +1,13 @@
+import { MessageStatus } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
-import { createCampaign, startCampaign } from './service';
+import {
+  createCampaign,
+  getCampaign,
+  listCampaignMessages,
+  startCampaign,
+} from './service';
 
 const createCampaignSchema = z.object({
   name: z.string(),
@@ -12,6 +18,12 @@ const createCampaignSchema = z.object({
       variables: z.record(z.unknown()).optional(),
     }),
   ),
+});
+
+const listQuerySchema = z.object({
+  status: z.nativeEnum(MessageStatus).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(200).default(50),
 });
 
 export async function campaignRoutes(app: FastifyInstance) {
@@ -46,6 +58,46 @@ export async function campaignRoutes(app: FastifyInstance) {
 
     const result = await createCampaign(parsed.data);
     return reply.code(201).send(result);
+  });
+
+  app.get('/campaigns/:id', {
+    schema: {
+      tags: ['campaigns'],
+      summary: 'Consulta a campanha e os totais de envio',
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+      },
+    },
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    return getCampaign(id);
+  });
+
+  app.get('/campaigns/:id/messages', {
+    schema: {
+      tags: ['campaigns'],
+      summary: 'Lista as mensagens da campanha, com motivo de falha',
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          status: { type: 'string' },
+          page: { type: 'integer' },
+          pageSize: { type: 'integer' },
+        },
+      },
+    },
+  }, async (request) => {
+    const { id } = request.params as { id: string };
+    const parsed = listQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      throw new AppError(400, 'invalid_query', 'Parâmetros de listagem inválidos.', parsed.error.flatten());
+    }
+    return listCampaignMessages(id, parsed.data);
   });
 
   app.post('/campaigns/:id/send', {
