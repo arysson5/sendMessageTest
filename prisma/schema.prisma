@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CampaignStatus {
+  draft
+  sending
+  completed
+}
+
+enum MessageStatus {
+  pending
+  sending
+  sent
+  delivered
+  read
+  failed
+}
+
+model Campaign {
+  id          String         @id @default(uuid())
+  name        String
+  template    String
+  status      CampaignStatus @default(draft)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  startedAt   DateTime?      @map("started_at")
+  completedAt DateTime?      @map("completed_at")
+  contacts    Contact[]
+  messages    Message[]
+
+  @@map("campaigns")
+}
+
+model Contact {
+  id         String   @id @default(uuid())
+  campaignId String   @map("campaign_id")
+  phone      String
+  variables  Json
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  message    Message?
+
+  @@unique([campaignId, phone])
+  @@index([campaignId])
+  @@map("contacts")
+}
+
+model Message {
+  id                String        @id @default(uuid())
+  campaignId        String        @map("campaign_id")
+  contactId         String        @unique @map("contact_id")
+  phone             String
+  body              String
+  status            MessageStatus @default(pending)
+  providerMessageId String?       @unique @map("provider_message_id")
+  failureReason     String?       @map("failure_reason")
+  attemptCount      Int           @default(0) @map("attempt_count")
+  nextAttemptAt     DateTime?     @map("next_attempt_at")
+  lockedAt          DateTime?     @map("locked_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+  sentAt            DateTime?     @map("sent_at")
+  deliveredAt       DateTime?     @map("delivered_at")
+  readAt            DateTime?     @map("read_at")
+  failedAt          DateTime?     @map("failed_at")
+  campaign          Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contact           Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([campaignId, status])
+  @@map("messages")
+}
+
+model WebhookEvent {
+  id                String   @id @default(uuid())
+  eventId           String   @unique @map("event_id")
+  providerMessageId String   @map("provider_message_id")
+  status            String
+  payload           Json
+  result            String
+  processedAt       DateTime @default(now()) @map("processed_at")
+
+  @@index([providerMessageId])
+  @@map("webhook_events")
+}
