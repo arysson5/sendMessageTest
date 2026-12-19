@@ -19,6 +19,14 @@ export async function registerErrorHandler(app: FastifyInstance) {
       });
     }
 
+    if (typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 500) {
+      return reply.code(error.statusCode).send({
+        error: error.code ?? 'invalid_payload',
+        message: error.message,
+        details: {},
+      });
+    }
+
     app.log.error(error);
     return reply.code(500).send({
       error: 'internal_error',

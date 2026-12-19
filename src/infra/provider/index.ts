@@ -2,11 +2,11 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { MessageProvider, ProviderFailure } from './types';
 
-const require = createRequire(__filename);
+const loadModule = createRequire(__filename);
 
 function loadFakeProvider(): MessageProvider {
   const modulePath = path.resolve(process.cwd(), 'fakeProvider.js');
-  return require(modulePath) as MessageProvider;
+  return loadModule(modulePath) as MessageProvider;
 }
 
 let currentProvider: MessageProvider = loadFakeProvider();

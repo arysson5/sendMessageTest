@@ -74,7 +74,7 @@ FAKE_FAIL_RATE=0 docker compose up --build
 
 ### Sem Docker
 
-É preciso Node.js 18+, PostgreSQL e as variáveis de `.env.example`.
+É preciso Node.js 18+, PostgreSQL e as variáveis de `.env.example`. O `DATABASE_URL` deve forçar `TimeZone=UTC`, porque o worker compara `next_attempt_at` com timestamps gravados em UTC.
 
 ```bash
 cp .env.example .env

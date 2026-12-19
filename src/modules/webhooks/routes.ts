@@ -8,7 +8,6 @@ export async function webhookRoutes(app: FastifyInstance) {
       summary: 'Recebe atualizações de status do provedor',
       body: {
         type: 'object',
-        required: ['event_id', 'provider_message_id', 'status'],
         properties: {
           event_id: { type: 'string' },
           provider_message_id: { type: 'string' },

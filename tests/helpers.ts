@@ -21,11 +21,7 @@ export async function drainQueue(maxLoops = 20) {
     const processed = await dispatchPendingMessages(50);
     const pending = await prisma.message.count({
       where: {
-        OR: [
-          { status: 'pending', nextAttemptAt: { lte: new Date() } },
-          { status: 'pending', nextAttemptAt: null },
-          { status: 'sending' },
-        ],
+        status: { in: ['pending', 'sending'] },
       },
     });
 

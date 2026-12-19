@@ -18,7 +18,8 @@ type ClaimedMessage = {
 };
 
 export async function claimMessages(limit: number): Promise<ClaimedMessage[]> {
-  const lockTimeoutMs = config.workerLockTimeoutMs;
+  const now = new Date();
+  const lockExpiredBefore = new Date(now.getTime() - config.workerLockTimeoutMs);
 
   return prisma.$transaction(async (tx) => {
     return tx.$queryRaw<ClaimedMessage[]>`
@@ -27,11 +28,11 @@ export async function claimMessages(limit: number): Promise<ClaimedMessage[]> {
         FROM messages
         WHERE (
           status = 'pending'
-          AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
+          AND (next_attempt_at IS NULL OR next_attempt_at <= (${now} AT TIME ZONE 'UTC'))
         ) OR (
           status = 'sending'
           AND locked_at IS NOT NULL
-          AND locked_at < NOW() - (${lockTimeoutMs} * INTERVAL '1 millisecond')
+          AND locked_at < (${lockExpiredBefore} AT TIME ZONE 'UTC')
         )
         ORDER BY created_at ASC
         FOR UPDATE SKIP LOCKED
@@ -40,9 +41,9 @@ export async function claimMessages(limit: number): Promise<ClaimedMessage[]> {
       UPDATE messages AS m
       SET
         status = 'sending',
-        locked_at = NOW(),
+        locked_at = (${now} AT TIME ZONE 'UTC'),
         attempt_count = m.attempt_count + 1,
-        updated_at = NOW()
+        updated_at = (${now} AT TIME ZONE 'UTC')
       FROM next_jobs
       WHERE m.id = next_jobs.id
       RETURNING

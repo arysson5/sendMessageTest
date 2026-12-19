@@ -19,7 +19,7 @@ services:
     build: .
     command: npx prisma migrate deploy
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public&options=-c%20TimeZone%3DUTC
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,7 +32,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public&options=-c%20TimeZone%3DUTC
       FAKE_FAIL_RATE: ${FAKE_FAIL_RATE:-0.2}
       LOG_LEVEL: info
     depends_on:
@@ -46,7 +46,7 @@ services:
     command: node dist/worker.js
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/campaigns?schema=public&options=-c%20TimeZone%3DUTC
       FAKE_FAIL_RATE: ${FAKE_FAIL_RATE:-0.2}
       WORKER_CONCURRENCY: 5
       MAX_SEND_ATTEMPTS: 5

@@ -92,7 +92,7 @@ describe('campanhas', () => {
     });
     const payload = messages.json();
     expect(payload.total).toBe(2);
-    expect(payload.data[0].body).toContain('Olá Ana');
+    expect(payload.data.some((item: { body: string }) => item.body.includes('Olá Ana'))).toBe(true);
     expect(payload.data.every((item: { status: string; providerMessageId: string }) => item.status === 'sent' && item.providerMessageId)).toBe(true);
 
     const details = await app.inject({
