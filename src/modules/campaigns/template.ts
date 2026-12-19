@@ -1,0 +1,37 @@
+const VARIABLE_PATTERN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
+
+export function extractTemplateVariables(template: string): string[] {
+  const variables = new Set<string>();
+  for (const match of template.matchAll(VARIABLE_PATTERN)) {
+    variables.add(match[1]);
+  }
+  return [...variables];
+}
+
+export function normalizeVariableValue(value: unknown): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+
+  return null;
+}
+
+export function renderTemplate(template: string, variables: Record<string, string>): string {
+  return template.replace(VARIABLE_PATTERN, (_, key: string) => variables[key] ?? '');
+}
+
+export function missingVariables(
+  required: string[],
+  variables: Record<string, unknown> | undefined,
+): string[] {
+  return required.filter((name) => normalizeVariableValue(variables?.[name]) === null);
+}
