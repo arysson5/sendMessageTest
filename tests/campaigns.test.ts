@@ -126,4 +126,56 @@ describe('campanhas', () => {
 
     expect(response.statusCode).toBe(400);
   });
+
+  it('rejeita id malformado, query inválida e starts simultâneos', async () => {
+    const invalidId = await app.inject({ method: 'GET', url: '/campaigns/abc' });
+    expect(invalidId.statusCode).toBe(400);
+    expect(invalidId.json().error).toBe('invalid_campaign_id');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/campaigns',
+      payload: sampleCampaign,
+    });
+    const campaignId = created.json().campaign.id as string;
+
+    const invalidQuery = await app.inject({
+      method: 'GET',
+      url: `/campaigns/${campaignId}/messages?status=foo`,
+    });
+    expect(invalidQuery.statusCode).toBe(400);
+    expect(invalidQuery.json().error).toBe('invalid_query');
+
+    const [first, second] = await Promise.all([
+      app.inject({ method: 'POST', url: `/campaigns/${campaignId}/send` }),
+      app.inject({ method: 'POST', url: `/campaigns/${campaignId}/send` }),
+    ]);
+    const statuses = [first.statusCode, second.statusCode].sort();
+    expect(statuses).toEqual([202, 409]);
+  });
+
+  it('aceita a campanha e rejeita só as linhas malformadas', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/campaigns',
+      payload: {
+        name: 'Linhas ruins',
+        template: sampleCampaign.template,
+        contacts: [
+          sampleCampaign.contacts[0],
+          'nao-e-objeto',
+          { phone: '5511988885555', variables: 'nome=Ana' },
+          { phone: '5511988886666', variables: { nome: { x: 1 }, pedido: '9' } },
+        ],
+      },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().accepted).toHaveLength(1);
+    expect(response.json().rejected.map((item: { reason: string }) => item.reason)).toEqual([
+      'invalid_contact',
+      'invalid_variables',
+      'invalid_variable',
+    ]);
+  });
 });

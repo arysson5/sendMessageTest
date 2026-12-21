@@ -53,6 +53,25 @@ describe('classificação de contatos', () => {
       'missing_variable',
     ]);
   });
+
+  it('rejeita linha malformada, variables inválidas e valor inutilizável', () => {
+    const result = classifyContacts(
+      [
+        'linha solta',
+        { phone: '5511988881111', variables: ['nome'] },
+        { phone: '5511988882222', variables: { nome: { primeiro: 'Ana' }, pedido: '1' } },
+        { phone: '5511988883333', variables: { nome: 'Lia', pedido: '2' } },
+      ],
+      ['nome', 'pedido'],
+    );
+
+    expect(result.accepted).toHaveLength(1);
+    expect(result.rejected.map((item) => item.reason)).toEqual([
+      'invalid_contact',
+      'invalid_variables',
+      'invalid_variable',
+    ]);
+  });
 });
 
 describe('máquina de estados', () => {
@@ -62,6 +81,8 @@ describe('máquina de estados', () => {
     expect(resolveNextStatus('read', 'delivered')).toBeNull();
     expect(resolveNextStatus('delivered', 'failed')).toBeNull();
     expect(resolveNextStatus('sent', 'failed')).toBe('failed');
+    expect(resolveNextStatus('pending', 'delivered')).toBeNull();
+    expect(resolveNextStatus('sending', 'read')).toBeNull();
   });
 
   it('calcula backoff exponencial', () => {

@@ -2,7 +2,12 @@
 // A campanha segue com os válidos; o cliente recebe o motivo de cada linha ruim.
 
 import { normalizePhone } from './phone';
-import { missingVariables, normalizeVariableValue } from './template';
+import {
+  invalidVariables,
+  isPlainObject,
+  missingVariables,
+  normalizeVariableValue,
+} from './template';
 
 export type IncomingContact = {
   phone?: unknown;
@@ -22,27 +27,51 @@ export type AcceptedContact = {
 };
 
 export function classifyContacts(
-  contacts: IncomingContact[],
+  contacts: unknown[],
   requiredVariables: string[],
 ): { accepted: AcceptedContact[]; rejected: RejectedContact[] } {
   const accepted: AcceptedContact[] = [];
   const rejected: RejectedContact[] = [];
   const seenPhones = new Set<string>();
 
-  contacts.forEach((contact, index) => {
+  contacts.forEach((rawContact, index) => {
+    // Linha que não é objeto, ex: string ou null, não derruba a campanha inteira.
+    if (!isPlainObject(rawContact)) {
+      rejected.push({
+        index,
+        phone: null,
+        reason: 'invalid_contact',
+      });
+      return;
+    }
+
+    const contact = rawContact as IncomingContact;
+
     // 1) Telefone inválido, ausente ou terminado em 0000.
-    const phoneResult = normalizePhone(contact?.phone);
+    const phoneResult = normalizePhone(contact.phone);
     if (!phoneResult.ok) {
       rejected.push({
         index,
-        phone: contact?.phone ?? null,
+        phone: contact.phone ?? null,
         reason: phoneResult.reason,
       });
       return;
     }
 
+    // variables precisa ser objeto. Array ou texto vira rejeição da linha.
+    if (contact.variables !== undefined && !isPlainObject(contact.variables)) {
+      rejected.push({
+        index,
+        phone: phoneResult.phone,
+        reason: 'invalid_variables',
+      });
+      return;
+    }
+
+    const variablesInput = contact.variables;
+
     // 2) Falta alguma {{variavel}} do template.
-    const missing = missingVariables(requiredVariables, contact.variables);
+    const missing = missingVariables(requiredVariables, variablesInput);
     if (missing.length > 0) {
       rejected.push({
         index,
@@ -53,7 +82,19 @@ export function classifyContacts(
       return;
     }
 
-    // 3) Telefone repetido na mesma campanha: o primeiro válido fica.
+    // 3) Variável preenchida, mas com tipo ou tamanho inválido.
+    const invalid = invalidVariables(requiredVariables, variablesInput);
+    if (invalid.length > 0) {
+      rejected.push({
+        index,
+        phone: phoneResult.phone,
+        reason: 'invalid_variable',
+        details: { invalid },
+      });
+      return;
+    }
+
+    // 4) Telefone repetido na mesma campanha: o primeiro válido fica.
     if (seenPhones.has(phoneResult.phone)) {
       rejected.push({
         index,
@@ -66,7 +107,7 @@ export function classifyContacts(
     // Guarda só as variáveis que o template realmente usa.
     const variables: Record<string, string> = {};
     for (const name of requiredVariables) {
-      variables[name] = normalizeVariableValue(contact.variables?.[name]) as string;
+      variables[name] = normalizeVariableValue(variablesInput?.[name]) as string;
     }
 
     seenPhones.add(phoneResult.phone);

@@ -6,6 +6,7 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from '../../config';
 import { AppError } from '../../lib/errors';
+import { assertCampaignId } from './id';
 import {
   createCampaign,
   getCampaign,
@@ -17,14 +18,8 @@ import {
 const createCampaignSchema = z.object({
   name: z.string().max(config.maxCampaignNameLength),
   template: z.string().max(config.maxTemplateLength),
-  contacts: z
-    .array(
-      z.object({
-        phone: z.unknown().optional(),
-        variables: z.record(z.unknown()).optional(),
-      }),
-    )
-    .max(config.maxContactsPerCampaign),
+  // Cada linha é validada depois. Item malformado vira rejeição, sem derrubar a campanha.
+  contacts: z.array(z.unknown()).max(config.maxContactsPerCampaign),
 });
 
 // Filtro e paginação de GET /campaigns/:id/messages.
@@ -49,13 +44,7 @@ export async function campaignRoutes(app: FastifyInstance) {
           contacts: {
             type: 'array',
             maxItems: config.maxContactsPerCampaign,
-            items: {
-              type: 'object',
-              properties: {
-                phone: {},
-                variables: { type: 'object', additionalProperties: true },
-              },
-            },
+            items: {},
           },
         },
       },
@@ -81,7 +70,7 @@ export async function campaignRoutes(app: FastifyInstance) {
       },
     },
   }, async (request) => {
-    const { id } = request.params as { id: string };
+    const id = assertCampaignId((request.params as { id: string }).id);
     return getCampaign(id);
   });
 
@@ -104,7 +93,7 @@ export async function campaignRoutes(app: FastifyInstance) {
       },
     },
   }, async (request) => {
-    const { id } = request.params as { id: string };
+    const id = assertCampaignId((request.params as { id: string }).id);
     const parsed = listQuerySchema.safeParse(request.query);
     if (!parsed.success) {
       throw new AppError(400, 'invalid_query', 'Parâmetros de listagem inválidos.', parsed.error.flatten());
@@ -123,7 +112,7 @@ export async function campaignRoutes(app: FastifyInstance) {
       },
     },
   }, async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = assertCampaignId((request.params as { id: string }).id);
     const result = await startCampaign(id);
     return reply.code(202).send(result);
   });

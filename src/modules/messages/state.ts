@@ -19,6 +19,11 @@ export function resolveNextStatus(
   current: MessageStatus,
   incoming: WebhookStatus,
 ): MessageStatus | null {
+  // Webhook só vale depois que o provedor aceitou o envio.
+  if (current === 'pending' || current === 'sending') {
+    return null;
+  }
+
   if (incoming === 'failed') {
     // Depois de delivered ou read, failed tardio não vale.
     // Se já está failed, também ignora.

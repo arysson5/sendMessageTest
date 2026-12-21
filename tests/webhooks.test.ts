@@ -154,5 +154,21 @@ describe('webhooks do provedor', () => {
     });
 
     expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe('invalid_webhook_payload');
+  });
+
+  it('rejeita status fora do contrato com o mesmo código de payload inválido', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/webhooks/provider',
+      payload: {
+        event_id: 'evt_status_sent',
+        provider_message_id: 'pm_ok',
+        status: 'sent',
+      },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe('invalid_webhook_payload');
   });
 });

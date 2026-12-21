@@ -69,11 +69,17 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
     return { status: 'ignored', eventId: parsed.eventId };
   }
 
-  // A máquina de estados decide se o status avança. null = evento atrasado/irrelevante.
-  const nextStatus = resolveNextStatus(message.status, parsed.status);
+  let nextStatus: MessageStatus | null = null;
+  let currentStatus = message.status;
 
   try {
     await prisma.$transaction(async (tx) => {
+      // Trava a linha para dois webhooks simultâneos não se atropelarem.
+      await tx.$queryRaw`SELECT id FROM messages WHERE id = ${message.id} FOR UPDATE`;
+      const locked = await tx.message.findUniqueOrThrow({ where: { id: message.id } });
+      currentStatus = locked.status;
+      nextStatus = resolveNextStatus(locked.status, parsed.status);
+
       // Grava o evento e, se couber, atualiza a mensagem na mesma transação.
       await tx.webhookEvent.create({
         data: {
@@ -99,7 +105,7 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
       // read pode pular delivered. Nesse caso preenche deliveredAt também.
       if (nextStatus === 'read') {
         data.readAt = new Date();
-        if (!message.deliveredAt) {
+        if (!locked.deliveredAt) {
           data.deliveredAt = new Date();
         }
       }
@@ -109,7 +115,7 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
       }
 
       await tx.message.update({
-        where: { id: message.id },
+        where: { id: locked.id },
         data,
       });
     });
@@ -126,7 +132,7 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
   return {
     status: nextStatus ? 'processed' : 'ignored',
     eventId: parsed.eventId,
-    messageStatus: nextStatus ?? message.status,
+    messageStatus: nextStatus ?? currentStatus,
   };
 }
 

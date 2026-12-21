@@ -1,21 +1,21 @@
 // Regras de negócio da campanha: criar, consultar, listar mensagens e iniciar o envio.
 // As rotas só validam o HTTP e chamam estas funções.
 
-import { CampaignStatus, MessageStatus, Prisma } from '@prisma/client';
-import { config } from '../../config';
-import { prisma } from '../../infra/prisma/client';
-import { AppError } from '../../lib/errors';
-import { classifyContacts, IncomingContact } from './contacts';
-import { extractTemplateVariables, renderTemplate } from './template';
+import { CampaignStatus, MessageStatus, Prisma } from "@prisma/client";
+import { config } from "../../config";
+import { prisma } from "../../infra/prisma/client";
+import { AppError } from "../../lib/errors";
+import { classifyContacts } from "./contacts";
+import { extractTemplateVariables, renderTemplate } from "./template";
 
 export type CreateCampaignInput = {
   name: string;
   template: string;
-  contacts: IncomingContact[];
+  contacts: unknown[];
 };
 
 // Enquanto existir mensagem pending ou sending, a campanha ainda não terminou o disparo.
-const TERMINAL_SEND_STATUSES: MessageStatus[] = ['pending', 'sending'];
+const TERMINAL_SEND_STATUSES: MessageStatus[] = ["pending", "sending"];
 
 export async function createCampaign(input: CreateCampaignInput) {
   const name = input.name.trim();
@@ -23,40 +23,68 @@ export async function createCampaign(input: CreateCampaignInput) {
 
   // Nome e template são obrigatórios e têm teto em config.ts / .env.
   if (!name) {
-    throw new AppError(400, 'invalid_name', 'O nome da campanha é obrigatório.');
+    throw new AppError(
+      400,
+      "invalid_name",
+      "O nome da campanha é obrigatório.",
+    );
   }
 
   if (name.length > config.maxCampaignNameLength) {
-    throw new AppError(400, 'invalid_name', 'O nome da campanha excede o tamanho máximo.');
+    throw new AppError(
+      400,
+      "invalid_name",
+      "O nome da campanha excede o tamanho máximo.",
+    );
   }
 
   if (!template) {
-    throw new AppError(400, 'invalid_template', 'O template da campanha é obrigatório.');
+    throw new AppError(
+      400,
+      "invalid_template",
+      "O template da campanha é obrigatório.",
+    );
   }
 
   if (template.length > config.maxTemplateLength) {
-    throw new AppError(400, 'invalid_template', 'O template da campanha excede o tamanho máximo.');
+    throw new AppError(
+      400,
+      "invalid_template",
+      "O template da campanha excede o tamanho máximo.",
+    );
   }
 
   // A lista precisa existir e respeitar o teto de contatos por campanha.
   if (!Array.isArray(input.contacts) || input.contacts.length === 0) {
-    throw new AppError(400, 'invalid_contacts', 'Informe ao menos um contato.');
+    throw new AppError(400, "invalid_contacts", "Informe ao menos um contato.");
   }
 
   if (input.contacts.length > config.maxContactsPerCampaign) {
-    throw new AppError(400, 'invalid_contacts', 'A campanha excede o limite de contatos.');
+    throw new AppError(
+      400,
+      "invalid_contacts",
+      "A campanha excede o limite de contatos.",
+    );
   }
 
   // Descobre as {{variaveis}} do template e separa aceitos/rejeitados.
   // Linha ruim não impede a campanha: o cliente recebe o relatório.
   const requiredVariables = extractTemplateVariables(template);
-  const { accepted, rejected } = classifyContacts(input.contacts, requiredVariables);
+  const { accepted, rejected } = classifyContacts(
+    input.contacts,
+    requiredVariables,
+  );
 
   // Sem nenhum contato aproveitável, não há campanha.
   if (accepted.length === 0) {
-    throw new AppError(400, 'no_valid_contacts', 'Nenhum contato válido foi encontrado.', {
-      rejected,
-    });
+    throw new AppError(
+      400,
+      "no_valid_contacts",
+      "Nenhum contato válido foi encontrado.",
+      {
+        rejected,
+      },
+    );
   }
 
   // Grava a campanha em draft e os contatos aceitos. O envio só começa no POST /send.
@@ -95,12 +123,12 @@ export async function createCampaign(input: CreateCampaignInput) {
 export async function getCampaign(id: string) {
   const campaign = await prisma.campaign.findUnique({ where: { id } });
   if (!campaign) {
-    throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
+    throw new AppError(404, "campaign_not_found", "Campanha não encontrada.");
   }
 
   // Conta quantas mensagens existem em cada status. É o acompanhamento pedido no teste.
   const grouped = await prisma.message.groupBy({
-    by: ['status'],
+    by: ["status"],
     where: { campaignId: id },
     _count: { _all: true },
   });
@@ -120,7 +148,9 @@ export async function getCampaign(id: string) {
     totals.total += row._count._all;
   }
 
-  const contactsCount = await prisma.contact.count({ where: { campaignId: id } });
+  const contactsCount = await prisma.contact.count({
+    where: { campaignId: id },
+  });
 
   return {
     id: campaign.id,
@@ -139,9 +169,11 @@ export async function listCampaignMessages(
   campaignId: string,
   options: { status?: MessageStatus; page: number; pageSize: number },
 ) {
-  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: campaignId },
+  });
   if (!campaign) {
-    throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
+    throw new AppError(404, "campaign_not_found", "Campanha não encontrada.");
   }
 
   // Filtro opcional por status, ex: ?status=failed para ver o motivo de cada falha.
@@ -155,7 +187,7 @@ export async function listCampaignMessages(
     prisma.message.count({ where }),
     prisma.message.findMany({
       where,
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: "asc" },
       skip: (options.page - 1) * options.pageSize,
       take: options.pageSize,
       select: {
@@ -184,54 +216,79 @@ export async function listCampaignMessages(
 
 export async function startCampaign(id: string) {
   // Tudo dentro de uma transação: ou cria as mensagens e muda o status, ou nada.
-  const result = await prisma.$transaction(async (tx) => {
-    const campaign = await tx.campaign.findUnique({
-      where: { id },
-      include: { contacts: true },
-    });
+  const result = await prisma.$transaction(
+    async (tx) => {
+      // Trava a campanha para o segundo start esperar e enxergar o status já alterado.
+      await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${id} FOR UPDATE`;
 
-    if (!campaign) {
-      throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
-    }
+      const campaign = await tx.campaign.findUnique({
+        where: { id },
+        include: { contacts: true },
+      });
 
-    // Segundo start da mesma campanha é recusado com 409.
-    if (campaign.status !== CampaignStatus.draft) {
-      throw new AppError(409, 'campaign_already_started', 'O envio desta campanha já foi iniciado.');
-    }
+      if (!campaign) {
+        throw new AppError(
+          404,
+          "campaign_not_found",
+          "Campanha não encontrada.",
+        );
+      }
 
-    if (campaign.contacts.length === 0) {
-      throw new AppError(400, 'no_valid_contacts', 'A campanha não possui contatos válidos.');
-    }
+      if (campaign.contacts.length === 0) {
+        throw new AppError(
+          400,
+          "no_valid_contacts",
+          "A campanha não possui contatos válidos.",
+        );
+      }
 
-    // Interpola o template agora. O worker envia o body já pronto.
-    // Corpo vazio nasce failed, porque o provedor recusaria com 400 invalid_payload.
-    const messages = campaign.contacts.map((contact) => {
-      const variables = (contact.variables ?? {}) as Record<string, string>;
-      const body = renderTemplate(campaign.template, variables).trim();
+      // A troca draft -> sending é condicional. Dois starts simultâneos: só um atualiza a linha.
+      const started = await tx.campaign.updateMany({
+        where: { id: campaign.id, status: CampaignStatus.draft },
+        data: {
+          status: CampaignStatus.sending,
+          startedAt: new Date(),
+        },
+      });
+
+      if (started.count === 0) {
+        throw new AppError(
+          409,
+          "campaign_already_started",
+          "O envio desta campanha já foi iniciado.",
+        );
+      }
+
+      // Interpola o template agora. O worker envia o body já pronto.
+      // Corpo vazio nasce failed, porque o provedor recusaria com 400 invalid_payload.
+      const messages = campaign.contacts.map((contact) => {
+        const variables = (contact.variables ?? {}) as Record<string, string>;
+        const body = renderTemplate(campaign.template, variables).trim();
+        return {
+          campaignId: campaign.id,
+          contactId: contact.id,
+          phone: contact.phone,
+          body,
+          status:
+            body.length === 0 ? MessageStatus.failed : MessageStatus.pending,
+          failureReason: body.length === 0 ? "invalid_payload" : null,
+          failedAt: body.length === 0 ? new Date() : null,
+        };
+      });
+
+      await tx.message.createMany({ data: messages });
+
+      const updated = await tx.campaign.findUniqueOrThrow({
+        where: { id: campaign.id },
+      });
+
       return {
-        campaignId: campaign.id,
-        contactId: contact.id,
-        phone: contact.phone,
-        body,
-        status: body.length === 0 ? MessageStatus.failed : MessageStatus.pending,
-        failureReason: body.length === 0 ? 'invalid_payload' : null,
-        failedAt: body.length === 0 ? new Date() : null,
+        campaign: updated,
+        queued: messages.filter((item) => item.status === "pending").length,
       };
-    });
-
-    await tx.message.createMany({ data: messages });
-
-    // A campanha passa para sending. A API responde 202; o worker envia depois.
-    const updated = await tx.campaign.update({
-      where: { id: campaign.id },
-      data: {
-        status: CampaignStatus.sending,
-        startedAt: new Date(),
-      },
-    });
-
-    return { campaign: updated, queued: messages.filter((item) => item.status === 'pending').length };
-  });
+    },
+    { maxWait: 10000, timeout: 15000 },
+  );
 
   // Se todos os corpos já nasceram failed, a campanha pode ir direto para completed.
   await refreshCampaignCompletion(id);

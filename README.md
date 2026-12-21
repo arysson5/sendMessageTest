@@ -31,9 +31,11 @@ Premissas que assumi onde o enunciado não fecha a regra:
 - Telefone terminado em `0000` é rejeitado já no cadastro, porque o provedor nunca aceitaria esse número.
 - Telefone duplicado na mesma campanha: o primeiro válido entra; os seguintes saem com `duplicate_phone`.
 - As variáveis obrigatórias são extraídas de `{{chave}}`. Contato sem alguma delas sai com `missing_variable`.
+- Linha que não é objeto sai com `invalid_contact`. `variables` que não é objeto sai com `invalid_variables`. Valor presente, mas inutilizável, sai com `invalid_variable`.
 - A campanha é aceita mesmo com contatos ruins, desde que exista pelo menos um contato válido. A resposta traz o relatório dos rejeitados.
+- Id de campanha que não é UUID retorna `400 invalid_campaign_id`.
 - Template vazio, lista vazia ou nenhum contato válido retorna `400`.
-- O envio só começa em campanha `draft`. Um segundo start retorna `409`.
+- O envio só começa em campanha `draft`. Um segundo start, inclusive simultâneo, retorna `409`.
 - `POST /campaigns/:id/send` responde `202` e o worker envia em background.
 - O corpo final é a interpolação do template. Corpo vazio não é enviado ao provedor.
 - Webhook com payload inválido retorna `400`.
@@ -116,7 +118,7 @@ Com o banco disponível e `DATABASE_URL` apontando para ele:
 npm test
 ```
 
-Os testes cobrem cadastro parcial, interpolação, start, retry de `503`, falha `400` sem retry, webhook duplicado/fora de ordem e totais da campanha.
+Os testes cobrem cadastro parcial, interpolação, start sequencial e simultâneo, retry de `503`, falha `400` sem retry, webhook duplicado/fora de ordem, ids inválidos e totais da campanha.
 
 ### Exemplos de chamadas
 
@@ -136,7 +138,7 @@ curl -X POST http://localhost:3000/campaigns \
   }"
 ```
 
-A resposta `201` traz os aceitos e os rejeitados (`invalid_number`, `duplicate_phone`, `missing_variable`, `missing_phone`, `invalid_phone`).
+A resposta `201` traz os aceitos e os rejeitados (`invalid_number`, `duplicate_phone`, `missing_variable`, `invalid_variable`, `invalid_variables`, `invalid_contact`, `missing_phone`, `invalid_phone`).
 
 Iniciar envio:
 

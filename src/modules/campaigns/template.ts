@@ -37,6 +37,14 @@ export function normalizeVariableValue(value: unknown): string | null {
   return null;
 }
 
+export function isBlankVariable(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'string' && value.trim().length === 0)
+  );
+}
+
 // Troca {{chave}} pelo valor do contato. É isso que o provedor recebe em body.
 export function renderTemplate(template: string, variables: Record<string, string>): string {
   return template.replace(VARIABLE_PATTERN, (_, key: string) => variables[key] ?? '');
@@ -47,5 +55,20 @@ export function missingVariables(
   required: string[],
   variables: Record<string, unknown> | undefined,
 ): string[] {
-  return required.filter((name) => normalizeVariableValue(variables?.[name]) === null);
+  return required.filter((name) => isBlankVariable(variables?.[name]));
+}
+
+// Valor presente, mas inutilizável: objeto, array ou texto acima do limite.
+export function invalidVariables(
+  required: string[],
+  variables: Record<string, unknown> | undefined,
+): string[] {
+  return required.filter((name) => {
+    const value = variables?.[name];
+    return !isBlankVariable(value) && normalizeVariableValue(value) === null;
+  });
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

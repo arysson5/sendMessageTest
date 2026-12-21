@@ -3,7 +3,6 @@
 // para o erro sair no formato { error: invalid_webhook_payload }.
 
 import { FastifyInstance } from 'fastify';
-import { config } from '../../config';
 import { handleProviderWebhook } from './service';
 
 export async function webhookRoutes(app: FastifyInstance) {
@@ -14,11 +13,7 @@ export async function webhookRoutes(app: FastifyInstance) {
       summary: 'Recebe atualizações de status do provedor',
       body: {
         type: 'object',
-        properties: {
-          event_id: { type: 'string', maxLength: config.maxWebhookIdLength },
-          provider_message_id: { type: 'string', maxLength: config.maxWebhookIdLength },
-          status: { type: 'string', enum: ['delivered', 'read', 'failed'] },
-        },
+        additionalProperties: true,
       },
     },
   }, async (request) => {
