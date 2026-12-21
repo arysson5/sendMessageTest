@@ -56,6 +56,22 @@ Premissas que assumi onde o enunciado não fecha a regra:
 
 Com mais tempo, ou em produção, eu trocaria a fila em PostgreSQL por Redis + BullMQ. Isso daria retry nativo, delayed jobs, métricas de fila e menos carga de polling no banco. Mantive o desenho atual porque entrega o pedido com menos peças no `docker compose`.
 
+## Segurança básica
+
+O teste não pede autenticação, e o webhook precisa continuar aceitando o payload do enunciado sem token. Por isso a proteção ficou no essencial para subir e avaliar a API com menos superfície exposta:
+
+- **Helmet.** A API envia cabeçalhos HTTP de segurança. Em produção, a Content Security Policy também fica ativa.
+- **Rate limit.** Cada origem tem um teto de requisições por janela (`RATE_LIMIT_MAX` e `RATE_LIMIT_WINDOW_MS`). O excesso retorna `429` com `rate_limited`.
+- **Limite de body.** O Fastify recusa payload acima de `BODY_LIMIT_BYTES`.
+- **Limites de entrada.** Nome, template, quantidade de contatos, valor de variável e IDs do webhook têm tamanho máximo. Isso evita payload abusivo sem mudar o contrato das rotas.
+- **Validação do webhook.** `event_id`, `provider_message_id` e `status` continuam obrigatórios. Status fora de `delivered`, `read` e `failed` retorna `400`.
+- **Swagger só fora de produção.** `/docs` ajuda no desenvolvimento e some quando `NODE_ENV=production`, que é o modo do Compose.
+- **Processo sem root.** A imagem Docker executa a API e o worker com o usuário `node`.
+- **PostgreSQL só em localhost.** No Compose, a porta `5432` fica publicada em `127.0.0.1`.
+- **Segredos fora do Git.** O `.env` não entra no repositório. O Compose aceita `POSTGRES_PASSWORD` e, se a variável não existir, usa o padrão local `campaigns` para o `docker compose up` continuar subindo.
+
+Ficaram de fora autenticação de usuário, autorização por dono da campanha e assinatura HMAC do webhook. Isso entra na seção do que eu faria em produção.
+
 ## 3. Como rodar o projeto e os testes
 
 ### Com Docker
@@ -66,7 +82,7 @@ docker compose up --build
 
 A API sobe em `http://localhost:3000`. Fora de produção, o Swagger fica em `http://localhost:3000/docs`.
 
-Defina `POSTGRES_PASSWORD` no `.env` antes do `docker compose up`. O PostgreSQL fica publicado só em `127.0.0.1:5432`.
+O Compose sobe sem `.env`, com usuário, senha e banco padrão `campaigns`. O PostgreSQL fica publicado só em `127.0.0.1:5432`.
 
 Para reduzir falhas temporárias do provedor durante um teste manual:
 

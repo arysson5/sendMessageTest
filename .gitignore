@@ -7,3 +7,9 @@ coverage
 prisma/*.db
 prisma/*.db-journal
 tmp-*.json
+MAPA-CODIGO.md
+SIMULACAO-ALTERACOES.md
+SIMULACAO-ALTERACOES-PLENO.md
+lista-numeros.json
+resultado-excecoes.json
+scripts/
