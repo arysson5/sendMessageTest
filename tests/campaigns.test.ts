@@ -1,3 +1,6 @@
+// Testes HTTP do cadastro, start, interpolação e totais.
+// Precisam de PostgreSQL. Pare o worker do Docker antes de rodar, senão ele consome a mesma fila.
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../src/infra/prisma/client';
@@ -21,6 +24,7 @@ describe('campanhas', () => {
     await resetDatabase();
   });
 
+  // Dois válidos entram; duplicado, 0000, telefone vazio e variável faltando saem no relatório.
   it('cria campanha com aceitação parcial e relatório de rejeitados', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -64,6 +68,7 @@ describe('campanhas', () => {
     expect(response.json().error).toBe('no_valid_contacts');
   });
 
+  // Start responde 202, segundo start responde 409, fila envia e a campanha fecha completed.
   it('inicia o envio, interpola e impede segundo start', async () => {
     const created = await app.inject({
       method: 'POST',

@@ -1,3 +1,6 @@
+// Separa a lista da planilha em aceitos e rejeitados.
+// A campanha segue com os válidos; o cliente recebe o motivo de cada linha ruim.
+
 import { normalizePhone } from './phone';
 import { missingVariables, normalizeVariableValue } from './template';
 
@@ -7,7 +10,7 @@ export type IncomingContact = {
 };
 
 export type RejectedContact = {
-  index: number;
+  index: number; // posição original na lista enviada
   phone: unknown;
   reason: string;
   details?: Record<string, unknown>;
@@ -27,6 +30,7 @@ export function classifyContacts(
   const seenPhones = new Set<string>();
 
   contacts.forEach((contact, index) => {
+    // 1) Telefone inválido, ausente ou terminado em 0000.
     const phoneResult = normalizePhone(contact?.phone);
     if (!phoneResult.ok) {
       rejected.push({
@@ -37,6 +41,7 @@ export function classifyContacts(
       return;
     }
 
+    // 2) Falta alguma {{variavel}} do template.
     const missing = missingVariables(requiredVariables, contact.variables);
     if (missing.length > 0) {
       rejected.push({
@@ -48,6 +53,7 @@ export function classifyContacts(
       return;
     }
 
+    // 3) Telefone repetido na mesma campanha: o primeiro válido fica.
     if (seenPhones.has(phoneResult.phone)) {
       rejected.push({
         index,
@@ -57,6 +63,7 @@ export function classifyContacts(
       return;
     }
 
+    // Guarda só as variáveis que o template realmente usa.
     const variables: Record<string, string> = {};
     for (const name of requiredVariables) {
       variables[name] = normalizeVariableValue(contact.variables?.[name]) as string;

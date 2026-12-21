@@ -1,3 +1,6 @@
+// Rotas HTTP de campanha.
+// Aqui só entra validação de payload e chamada do service. A regra de negócio fica em service.ts.
+
 import { MessageStatus } from '@prisma/client';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -10,6 +13,7 @@ import {
   startCampaign,
 } from './service';
 
+// Contrato de POST /campaigns. phone fica unknown de propósito: a validação fina está em phone.ts.
 const createCampaignSchema = z.object({
   name: z.string().max(config.maxCampaignNameLength),
   template: z.string().max(config.maxTemplateLength),
@@ -23,6 +27,7 @@ const createCampaignSchema = z.object({
     .max(config.maxContactsPerCampaign),
 });
 
+// Filtro e paginação de GET /campaigns/:id/messages.
 const listQuerySchema = z.object({
   status: z.nativeEnum(MessageStatus).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -30,6 +35,7 @@ const listQuerySchema = z.object({
 });
 
 export async function campaignRoutes(app: FastifyInstance) {
+  // Cria a campanha, grava os contatos válidos e devolve o relatório dos rejeitados.
   app.post('/campaigns', {
     schema: {
       tags: ['campaigns'],
@@ -64,6 +70,7 @@ export async function campaignRoutes(app: FastifyInstance) {
     return reply.code(201).send(result);
   });
 
+  // Acompanhamento: dados da campanha + totais por status.
   app.get('/campaigns/:id', {
     schema: {
       tags: ['campaigns'],
@@ -78,6 +85,7 @@ export async function campaignRoutes(app: FastifyInstance) {
     return getCampaign(id);
   });
 
+  // Lista mensagens. Use ?status=failed para ver o motivo de cada falha.
   app.get('/campaigns/:id/messages', {
     schema: {
       tags: ['campaigns'],
@@ -104,6 +112,7 @@ export async function campaignRoutes(app: FastifyInstance) {
     return listCampaignMessages(id, parsed.data);
   });
 
+  // Só enfileira. Responde 202 e o worker envia em background.
   app.post('/campaigns/:id/send', {
     schema: {
       tags: ['campaigns'],

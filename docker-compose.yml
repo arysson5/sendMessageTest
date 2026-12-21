@@ -1,4 +1,8 @@
+# Sobe o sistema completo: banco, migration, API e worker.
+# Sem .env, usuário/senha/banco padrão são campaigns.
+
 services:
+  # PostgreSQL. A porta fica só em localhost.
   postgres:
     image: postgres:16-alpine
     environment:
@@ -19,6 +23,7 @@ services:
       timeout: 5s
       retries: 10
 
+  # Aplica as migrations e encerra. API e worker só sobem se isso terminar bem.
   migrate:
     build: .
     command: npx prisma migrate deploy
@@ -28,6 +33,8 @@ services:
       postgres:
         condition: service_healthy
 
+  # Processo HTTP. Não envia mensagem; só recebe requests.
+  # NODE_ENV=production desliga o Swagger em /docs.
   api:
     build: .
     command: node dist/server.js
@@ -47,6 +54,7 @@ services:
       postgres:
         condition: service_healthy
 
+  # Processo de envio. Lê a fila do banco e chama o fakeProvider.
   worker:
     build: .
     command: node dist/worker.js

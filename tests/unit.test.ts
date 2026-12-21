@@ -1,3 +1,6 @@
+// Testes unitários: telefone, template, classificação, máquina de estados e backoff.
+// Não sobem HTTP nem banco.
+
 import { describe, expect, it } from 'vitest';
 import { classifyContacts } from '../src/modules/campaigns/contacts';
 import { normalizePhone } from '../src/modules/campaigns/phone';
@@ -29,6 +32,7 @@ describe('template', () => {
 });
 
 describe('classificação de contatos', () => {
+  // A campanha aceita o primeiro válido e rejeita duplicado, curto, 0000 e sem variável.
   it('rejeita inválidos, duplicados e sem variável', () => {
     const result = classifyContacts(
       [
@@ -52,6 +56,7 @@ describe('classificação de contatos', () => {
 });
 
 describe('máquina de estados', () => {
+  // read pode chegar antes de delivered; evento atrasado não rebaixa; failed vale em sent.
   it('não rebaixa status e aceita read antes de delivered', () => {
     expect(resolveNextStatus('sent', 'read')).toBe('read');
     expect(resolveNextStatus('read', 'delivered')).toBeNull();

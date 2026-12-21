@@ -1,3 +1,6 @@
+// Roda antes dos testes. Deixa o ambiente previsível:
+// sem falha aleatória do provedor, rate limit alto e backoff curto.
+
 import dotenv from 'dotenv';
 
 dotenv.config();

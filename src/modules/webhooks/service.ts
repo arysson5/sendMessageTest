@@ -1,3 +1,6 @@
+// Recebe o aviso do provedor e atualiza o status da mensagem.
+// Regras importantes: event_id repetido não processa de novo; evento atrasado não rebaixa status.
+
 import { MessageStatus, Prisma } from '@prisma/client';
 import { config } from '../../config';
 import { prisma } from '../../infra/prisma/client';
@@ -13,6 +16,7 @@ export type ProviderWebhookPayload = {
   status?: unknown;
 };
 
+// Valida o contrato do provedor. Qualquer campo ausente, longo demais ou status estranho vira 400.
 function parsePayload(payload: ProviderWebhookPayload) {
   const eventId = typeof payload.event_id === 'string' ? payload.event_id.trim() : '';
   const providerMessageId =
@@ -45,6 +49,7 @@ function parsePayload(payload: ProviderWebhookPayload) {
 export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
   const parsed = parsePayload(payload);
 
+  // Idempotência: o mesmo event_id já visto devolve duplicate e não mexe na mensagem.
   const existing = await prisma.webhookEvent.findUnique({
     where: { eventId: parsed.eventId },
   });
@@ -53,19 +58,23 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
     return { status: 'duplicate', eventId: parsed.eventId };
   }
 
+  // O webhook chega com o id que o provedor devolveu no envio.
   const message = await prisma.message.findUnique({
     where: { providerMessageId: parsed.providerMessageId },
   });
 
+  // Id desconhecido: registra o evento como ignored e responde 200, para o provedor não ficar reenviando.
   if (!message) {
     await persistEvent(parsed, payload, 'ignored');
     return { status: 'ignored', eventId: parsed.eventId };
   }
 
+  // A máquina de estados decide se o status avança. null = evento atrasado/irrelevante.
   const nextStatus = resolveNextStatus(message.status, parsed.status);
 
   try {
     await prisma.$transaction(async (tx) => {
+      // Grava o evento e, se couber, atualiza a mensagem na mesma transação.
       await tx.webhookEvent.create({
         data: {
           eventId: parsed.eventId,
@@ -87,6 +96,7 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
       if (nextStatus === 'delivered') {
         data.deliveredAt = new Date();
       }
+      // read pode pular delivered. Nesse caso preenche deliveredAt também.
       if (nextStatus === 'read') {
         data.readAt = new Date();
         if (!message.deliveredAt) {
@@ -104,6 +114,7 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
       });
     });
   } catch (error) {
+    // Corrida: dois webhooks iguais ao mesmo tempo. O unique de event_id vira duplicate.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return { status: 'duplicate', eventId: parsed.eventId };
     }
@@ -119,6 +130,7 @@ export async function handleProviderWebhook(payload: ProviderWebhookPayload) {
   };
 }
 
+// Usado quando não existe mensagem para o provider_message_id.
 async function persistEvent(
   parsed: { eventId: string; providerMessageId: string; status: string },
   payload: ProviderWebhookPayload,
@@ -142,6 +154,7 @@ async function persistEvent(
   }
 }
 
+// Atalho: delivered e read são sucesso final da mensagem. Hoje nenhum fluxo chama esta função.
 export function isTerminalSuccess(status: MessageStatus): boolean {
   return status === 'delivered' || status === 'read';
 }

@@ -1,5 +1,9 @@
+// Modelo do banco. Se um campo novo for necessário, altere aqui e crie uma migration.
+// API, worker e testes leem estas tabelas via Prisma.
+
 generator client {
   provider      = "prisma-client-js"
+  // native = máquina local; linux-musl = container Alpine do Docker.
   binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 
@@ -8,12 +12,16 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Ciclo da campanha: nasce draft, o POST /send coloca em sending, o worker/webhook fecha em completed.
 enum CampaignStatus {
   draft
   sending
   completed
 }
 
+// Ciclo da mensagem:
+// pending -> sending -> sent -> delivered -> read
+// qualquer falha definitiva vai para failed.
 enum MessageStatus {
   pending
   sending
@@ -23,6 +31,7 @@ enum MessageStatus {
   failed
 }
 
+// Uma campanha = um template + lista de contatos.
 model Campaign {
   id          String         @id @default(uuid())
   name        String
@@ -37,6 +46,7 @@ model Campaign {
   @@map("campaigns")
 }
 
+// Contato aceito no cadastro. Telefone é único dentro da mesma campanha.
 model Contact {
   id         String   @id @default(uuid())
   campaignId String   @map("campaign_id")
@@ -50,18 +60,19 @@ model Contact {
   @@map("contacts")
 }
 
+// Fila e acompanhamento de cada envio. Um contato gera no máximo uma mensagem.
 model Message {
   id                String        @id @default(uuid())
   campaignId        String        @map("campaign_id")
   contactId         String        @unique @map("contact_id")
   phone             String
-  body              String
+  body              String // texto já interpolado, pronto para o provedor
   status            MessageStatus @default(pending)
-  providerMessageId String?       @unique @map("provider_message_id")
-  failureReason     String?       @map("failure_reason")
+  providerMessageId String?       @unique @map("provider_message_id") // chave do webhook
+  failureReason     String?       @map("failure_reason") // aparece no GET /messages?status=failed
   attemptCount      Int           @default(0) @map("attempt_count")
-  nextAttemptAt     DateTime?     @map("next_attempt_at")
-  lockedAt          DateTime?     @map("locked_at")
+  nextAttemptAt     DateTime?     @map("next_attempt_at") // retry só depois deste horário
+  lockedAt          DateTime?     @map("locked_at") // marca o worker que pegou a mensagem
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
   sentAt            DateTime?     @map("sent_at")
@@ -71,18 +82,19 @@ model Message {
   campaign          Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   contact           Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
 
-  @@index([status, nextAttemptAt])
-  @@index([campaignId, status])
+  @@index([status, nextAttemptAt]) // busca da fila do worker
+  @@index([campaignId, status]) // totais e filtro da listagem
   @@map("messages")
 }
 
+// Histórico do webhook. event_id único garante idempotência.
 model WebhookEvent {
   id                String   @id @default(uuid())
   eventId           String   @unique @map("event_id")
   providerMessageId String   @map("provider_message_id")
   status            String
   payload           Json
-  result            String
+  result            String // processed, ignored ou duplicate
   processedAt       DateTime @default(now()) @map("processed_at")
 
   @@index([providerMessageId])

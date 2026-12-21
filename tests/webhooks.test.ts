@@ -1,3 +1,5 @@
+// Testes do webhook: idempotência, ordem dos eventos, id desconhecido e payload inválido.
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { prisma } from '../src/infra/prisma/client';
@@ -27,6 +29,7 @@ describe('webhooks do provedor', () => {
     await resetDatabase();
   });
 
+  // Cria, inicia e drena a fila para obter uma mensagem já sent, com providerMessageId.
   async function sentMessage() {
     const created = await app.inject({
       method: 'POST',
@@ -43,6 +46,8 @@ describe('webhooks do provedor', () => {
     return { campaignId, message };
   }
 
+  // read chega primeiro, o mesmo event_id é ignorado na segunda vez,
+  // e delivered atrasado não rebaixa o status.
   it('é idempotente e aceita read antes de delivered', async () => {
     const { campaignId, message } = await sentMessage();
 
@@ -87,6 +92,7 @@ describe('webhooks do provedor', () => {
     expect(details.json().totals.delivered).toBe(0);
   });
 
+  // failed depois de delivered é ignorado. Id inexistente responde ignored com 200.
   it('ignora failed tardio depois de delivered e registra evento desconhecido', async () => {
     const { message } = await sentMessage();
 

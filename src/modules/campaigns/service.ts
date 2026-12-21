@@ -1,3 +1,6 @@
+// Regras de negócio da campanha: criar, consultar, listar mensagens e iniciar o envio.
+// As rotas só validam o HTTP e chamam estas funções.
+
 import { CampaignStatus, MessageStatus, Prisma } from '@prisma/client';
 import { config } from '../../config';
 import { prisma } from '../../infra/prisma/client';
@@ -11,12 +14,14 @@ export type CreateCampaignInput = {
   contacts: IncomingContact[];
 };
 
+// Enquanto existir mensagem pending ou sending, a campanha ainda não terminou o disparo.
 const TERMINAL_SEND_STATUSES: MessageStatus[] = ['pending', 'sending'];
 
 export async function createCampaign(input: CreateCampaignInput) {
   const name = input.name.trim();
   const template = input.template.trim();
 
+  // Nome e template são obrigatórios e têm teto em config.ts / .env.
   if (!name) {
     throw new AppError(400, 'invalid_name', 'O nome da campanha é obrigatório.');
   }
@@ -33,6 +38,7 @@ export async function createCampaign(input: CreateCampaignInput) {
     throw new AppError(400, 'invalid_template', 'O template da campanha excede o tamanho máximo.');
   }
 
+  // A lista precisa existir e respeitar o teto de contatos por campanha.
   if (!Array.isArray(input.contacts) || input.contacts.length === 0) {
     throw new AppError(400, 'invalid_contacts', 'Informe ao menos um contato.');
   }
@@ -41,15 +47,19 @@ export async function createCampaign(input: CreateCampaignInput) {
     throw new AppError(400, 'invalid_contacts', 'A campanha excede o limite de contatos.');
   }
 
+  // Descobre as {{variaveis}} do template e separa aceitos/rejeitados.
+  // Linha ruim não impede a campanha: o cliente recebe o relatório.
   const requiredVariables = extractTemplateVariables(template);
   const { accepted, rejected } = classifyContacts(input.contacts, requiredVariables);
 
+  // Sem nenhum contato aproveitável, não há campanha.
   if (accepted.length === 0) {
     throw new AppError(400, 'no_valid_contacts', 'Nenhum contato válido foi encontrado.', {
       rejected,
     });
   }
 
+  // Grava a campanha em draft e os contatos aceitos. O envio só começa no POST /send.
   const campaign = await prisma.campaign.create({
     data: {
       name,
@@ -88,6 +98,7 @@ export async function getCampaign(id: string) {
     throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
   }
 
+  // Conta quantas mensagens existem em cada status. É o acompanhamento pedido no teste.
   const grouped = await prisma.message.groupBy({
     by: ['status'],
     where: { campaignId: id },
@@ -133,11 +144,13 @@ export async function listCampaignMessages(
     throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
   }
 
+  // Filtro opcional por status, ex: ?status=failed para ver o motivo de cada falha.
   const where: Prisma.MessageWhereInput = {
     campaignId,
     ...(options.status ? { status: options.status } : {}),
   };
 
+  // Count e página na mesma transação, para o total bater com a lista.
   const [total, messages] = await prisma.$transaction([
     prisma.message.count({ where }),
     prisma.message.findMany({
@@ -170,6 +183,7 @@ export async function listCampaignMessages(
 }
 
 export async function startCampaign(id: string) {
+  // Tudo dentro de uma transação: ou cria as mensagens e muda o status, ou nada.
   const result = await prisma.$transaction(async (tx) => {
     const campaign = await tx.campaign.findUnique({
       where: { id },
@@ -180,6 +194,7 @@ export async function startCampaign(id: string) {
       throw new AppError(404, 'campaign_not_found', 'Campanha não encontrada.');
     }
 
+    // Segundo start da mesma campanha é recusado com 409.
     if (campaign.status !== CampaignStatus.draft) {
       throw new AppError(409, 'campaign_already_started', 'O envio desta campanha já foi iniciado.');
     }
@@ -188,6 +203,8 @@ export async function startCampaign(id: string) {
       throw new AppError(400, 'no_valid_contacts', 'A campanha não possui contatos válidos.');
     }
 
+    // Interpola o template agora. O worker envia o body já pronto.
+    // Corpo vazio nasce failed, porque o provedor recusaria com 400 invalid_payload.
     const messages = campaign.contacts.map((contact) => {
       const variables = (contact.variables ?? {}) as Record<string, string>;
       const body = renderTemplate(campaign.template, variables).trim();
@@ -204,6 +221,7 @@ export async function startCampaign(id: string) {
 
     await tx.message.createMany({ data: messages });
 
+    // A campanha passa para sending. A API responde 202; o worker envia depois.
     const updated = await tx.campaign.update({
       where: { id: campaign.id },
       data: {
@@ -215,6 +233,7 @@ export async function startCampaign(id: string) {
     return { campaign: updated, queued: messages.filter((item) => item.status === 'pending').length };
   });
 
+  // Se todos os corpos já nasceram failed, a campanha pode ir direto para completed.
   await refreshCampaignCompletion(id);
 
   return {
@@ -225,6 +244,8 @@ export async function startCampaign(id: string) {
   };
 }
 
+// Chamado pelo start, pelo worker e pelo webhook.
+// Quando não sobra pending/sending, a campanha vira completed.
 export async function refreshCampaignCompletion(campaignId: string) {
   const remaining = await prisma.message.count({
     where: {

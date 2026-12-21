@@ -1,3 +1,6 @@
+// Monta a aplicação HTTP: segurança, documentação, tratamento de erro e rotas.
+// O server.ts só chama buildApp() e coloca a API para escutar.
+
 import Fastify from 'fastify';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -10,6 +13,7 @@ import { webhookRoutes } from './modules/webhooks/routes';
 import { registerErrorHandler } from './plugins/error-handler';
 
 export async function buildApp() {
+  // bodyLimit impede payload maior que o teto configurado.
   const app = Fastify({
     logger: {
       level: config.logLevel,
@@ -17,15 +21,18 @@ export async function buildApp() {
     bodyLimit: config.bodyLimitBytes,
   });
 
+  // Helmet adiciona cabeçalhos HTTP de segurança. CSP só em produção.
   await app.register(helmet, {
     contentSecurityPolicy: isProduction(),
   });
 
+  // Rate limit: acima do teto a API responde 429.
   await app.register(rateLimit, {
     max: config.rateLimitMax,
     timeWindow: config.rateLimitWindowMs,
   });
 
+  // Swagger fica disponível em /docs apenas fora de produção.
   if (!isProduction()) {
     await app.register(swagger, {
       openapi: {
@@ -42,7 +49,10 @@ export async function buildApp() {
     });
   }
 
+  // Qualquer erro das rotas passa por este handler e sai no formato { error, message, details }.
   await registerErrorHandler(app);
+
+  // Rotas do sistema: saúde, campanhas e webhook do provedor.
   await app.register(healthRoutes);
   await app.register(campaignRoutes);
   await app.register(webhookRoutes);
